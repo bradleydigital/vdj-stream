@@ -15,6 +15,37 @@ feedback from people using real VirtualDJ installations.
 
 **New in 0.7.0 beta 1** · [Enable automatic stem saving](LIBRARY-PREVIEW.md#local-downloads-and-saved-stems) and play downloaded tracks in setlist order.
 
+## Local videos and karaoke
+
+Open **NatList → Karaoke** in VirtualDJ to load local MP4s. Companion sorts
+downloads by YouTube channel, including **SingKing**, **MrEntertainer** and
+**Karafun**. Other channels get their own folders. **Youtube** holds videos
+with missing or unusable channel names. Older downloads use saved karaoke
+channel names when available. The source browser still shows ONLINE for its
+own entries, including search results. Reopen the list or restart VirtualDJ
+if it shows an older copy.
+
+**Library & Setlists → Mark videos as Karaoke in VirtualDJ** is on by default.
+For local files, Companion applies the setting while VirtualDJ is closed. Leave
+Companion running and quit VirtualDJ with **Command+Q**. The panel shows how
+many local downloads still need tags. Companion checks every second while tags
+are waiting. Let the message clear before reopening VirtualDJ. You can also
+click **Downloads → Refresh playlists** or start Companion before VirtualDJ.
+
+You can still move tracks between folders within VirtualDJ. Companion
+remembers which downloads have already been listed, so moving a track out keeps
+it out. Copying a track leaves it in both places. Leave the MP4 files on disk
+because the folders reference them. The mixed audio/video M3U8 playlist still
+includes all downloads.
+
+Local tagging updates the video and karaoke flags for downloaded MP4 paths in
+VirtualDJ's `database.xml`, adding missing track records. Removing a download
+drops it from the list and leaves its VirtualDJ record and cue points intact.
+Companion keeps the first and most recent pre-change database copies under
+`data/library/virtualdj-backups/` as `original.xml` and `previous.xml`. To restore
+a backup, quit both apps and save a copy of the current database before
+replacing it. Restoring also rolls back other changes made since that backup.
+
 ## Library features
 
 For [saved stems](LIBRARY-PREVIEW.md#local-downloads-and-saved-stems), open
@@ -25,7 +56,9 @@ or **Companion Downloads.m3u8** in VirtualDJ. Load from the local playlist each
 time. Online entries remain separate. Stem saving has been checked in Windows
 VirtualDJ. Mac VirtualDJ acceptance testing is still needed.
 
-Use **Search source** to choose YouTube or YouTube Music (Songs or Videos).
+Use **Search source** to choose YouTube, **Karaoke Channels Only** or YouTube Music (Songs or Videos).
+In karaoke mode, tick the channels to include and click **Save channels**.
+The [local catalogue](LIBRARY-PREVIEW.md#karaoke-channels-and-local-catalogue) builds in the background.
 Choose **Load search results as** separately for audio or video up to 720p.
 Right-click a track in VirtualDJ to download it or add it to your active
 setlist. See [the library guide](LIBRARY-PREVIEW.md) for Last search, history,

@@ -18,6 +18,7 @@ installation's `data` folder before first launch.
 In **Library & Setlists → Search source**, choose:
 
 - **YouTube:** the original broad search, including remixes and other uploads.
+- **Karaoke Channels Only** shows uploads from your saved YouTube channels.
 - **YouTube Music · Songs:** search the public music catalogue with artist, duration and cover metadata.
 - **YouTube Music · Videos:** search YouTube Music's video results.
 
@@ -27,10 +28,52 @@ search results stay available until the next successful search. Cached results
 are kept separate by source; a Music error does not silently switch to YouTube.
 Retry or select YouTube if Music is unavailable.
 
+### Karaoke channels and local catalogue
+
+Select **Karaoke Channels Only**. Tick the channels you want to search.
+Untick a channel to keep it for later or click **×** to remove it. To add one,
+paste its YouTube @handle, channel ID or YouTube channel URL and click
+**Add channel**. Keep at least one channel selected and up to 100 in total.
+Click **Save channels** and search again in VirtualDJ.
+
+**Restore defaults** selects all 15 channels. Click **Save channels** to apply the list.
+The defaults are BellySings Karaoke, CC Karaoke, CurtainUp Karaoke, Dracs Caribbean
+Karaoke, Easy Karaoke, KaraFun, KaraokeyTV, Mr Entertainer, Party Tyme Karaoke,
+Punk Media Karaoke, Sing King, Songjam: Official Karaoke, Stingray Karaoke,
+Sunfly Karaoke and Zoom Karaoke.
+
+Search by song or artist. While Companion builds the local catalogue, it searches
+up to three channels at once, requesting up to ten matches from each channel
+that still needs indexing. Slow or unavailable channels can leave results
+incomplete. Repeating a query within 15 minutes reuses successful lookups.
+Companion matches words in video titles, ignores accents, removes duplicate
+video IDs and skips marked Shorts, live streams and videos over 15 minutes.
+
+Companion checks YouTube’s video totals for selected channels before scanning
+their uploads. Totals refresh daily. If a total is unavailable, Companion still
+scans that channel and shows an animated bar. The panel separates the YouTube
+total from the number of searchable videos. Full scans add verified entries
+in batches of 100. The checked count includes videos that the filters exclude.
+Disabled channels keep their counts and stay out of search results.
+
+While karaoke search is selected, Companion checks the latest 100 uploads per channel daily
+and scans full upload lists on first use and every 30 days. Failed scans retry
+after 30 minutes. Changing sources pauses this work. Current, fully indexed
+channels are searched locally. The catalogue stores metadata in the library
+database. Playing an uncached track still requires internet access.
+
+### Playback mode
+
 **Search source** and **Load search results as** are independent. Any source
 can load audio or prepare video. Songs may only have a still cover. Choose Videos
 when looking for music videos. Search access does not guarantee that every
 result is available for playback in your region.
+
+**Mark videos as Karaoke in VirtualDJ** is on by default under **Library & Setlists**.
+It applies to all videos listed by VDJ Companion Source. Turn it off to show them
+as regular videos. Reopen a folder or repeat your search to refresh the labels.
+The setting persists across restarts and leaves audio tracks, search terms and
+media files unchanged.
 
 The **Last search** source folder restores the latest successful search results
 without repeating the online search, even after a backend restart. Switching to
