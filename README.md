@@ -2,7 +2,17 @@
   <img src="docs/assets/companion-bot.svg" alt="VDJ Companion headphone robot" width="180">
 </p>
 
-<h1 align="center">VDJ Companion</h1>
+<h1 align="center">VDJ Companion · Karaoke fork</h1>
+
+This fork of [rcsy-px/vdj-stream](https://github.com/rcsy-px/vdj-stream) adds
+[search across 15 editable karaoke channels](docs/LIBRARY-PREVIEW.md#karaoke-channels-and-local-catalogue),
+a local catalogue with per-channel progress, and [macOS karaoke folders](docs/MACOS.md#local-videos-and-karaoke).
+Choose **Library & Setlists → Search source → Karaoke Channels Only** to start indexing.
+
+**Use this fork's source checkout for the karaoke features.** The release downloads
+below come from the original project. On macOS, follow the source checkout
+instructions below. On Windows, the bundled DLL predates karaoke tagging.
+[Rebuild the native plugin](CONTRIBUTING.md#native-plugin-changes) for that feature.
 
 > **New in 0.7.0** · [Enable automatic stem saving](docs/LIBRARY-PREVIEW.md#local-downloads-and-saved-stems) and play downloaded tracks in setlist order.
 > [Library guide](docs/LIBRARY-PREVIEW.md) · [macOS public beta](docs/MACOS.md)
@@ -19,6 +29,7 @@
 
 <p align="center">
   <a href="https://github.com/rcsy-px/vdj-stream/releases/latest"><strong>Download for Windows</strong></a>
+  &nbsp; · &nbsp; <a href="docs/MACOS.md"><strong>Download for macOS</strong></a>
   &nbsp; · &nbsp; <a href="#get-started">Get started</a>
   &nbsp; · &nbsp; <a href="#troubleshooting">Troubleshooting</a>
   &nbsp; · &nbsp; <a href="https://ko-fi.com/rycsypx">Support the project</a>
@@ -37,6 +48,20 @@ shows component status, live logs, and available updates.
 - Update the YouTube engine from the control panel when a new version is available.
 
 ## Get started
+
+### macOS 14 or later (Apple Silicon and Intel)
+
+Use the [Mac release ZIP and installation guide](docs/MACOS.md) or run this checkout directly.
+You need an internet connection and VirtualDJ with an active Pro license.
+
+1. Open VirtualDJ once, then quit it with **Command+Q**.
+2. For a source checkout, install Apple's Command Line Tools with `xcode-select --install` if you don't already have Xcode or the tools.
+3. Double-click **START.command** or run `./START.command` in Terminal. Setup builds and signs the plugin locally, installs it and opens the control panel. Use `./START.command --no-chromium` to skip the optional browser.
+4. Keep Terminal open. Launch VirtualDJ and choose **Online Music → VDJ Companion Source**. When finished, run **STOP.command**.
+
+Update a source checkout with Git. The in-app Companion installer is reserved for packaged releases.
+
+### Windows
 
 **You'll need:** Windows x64, VirtualDJ with an active Pro license, and an internet connection.
 
@@ -73,7 +98,7 @@ Open **[127.0.0.1:8765](http://127.0.0.1:8765/)** whenever the backend is runnin
 | Update yt-dlp | Installs the latest stable YouTube engine when an update is available. |
 | Run checks | Tests YouTube search, the fallback when enabled, and audio delivery. |
 | Live logs | Shows activity and error details for troubleshooting. |
-| Search source | Choose YouTube, YouTube Music Songs, or YouTube Music Videos; then search again in VirtualDJ. |
+| Search source | Choose YouTube, [Karaoke Channels Only](docs/LIBRARY-PREVIEW.md#search-source-and-last-search), YouTube Music Songs or YouTube Music Videos. Search again in VirtualDJ. |
 | Load search results as | Choose audio or prepared video up to 720p. Search again or reopen **Last search** to apply the choice. |
 | Import YouTube playlist | Create a new audio or video setlist from a link or an exported playlist. |
 | Save new files using | Choose ID-only or track title + ID filenames. Existing files keep their names. |
