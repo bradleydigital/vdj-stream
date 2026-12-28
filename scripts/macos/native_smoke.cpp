@@ -14,8 +14,10 @@ struct Tracks : IVdjTracksList {
     bool finished = false;
     void add(const char* id, const char* title, const char* artist,
         const char*, const char*, const char*, const char*, const char*, const char*,
-        float length, float, int, int, bool, bool) override {
-        assert(std::string(id) == "abcdefghijk");
+        float length, float, int, int, bool video, bool karaoke) override {
+        assert(video == (count >= 2));
+        assert(karaoke == (count == 2 || count == 4));
+        assert(std::string(id) == (video ? "video:abcdefghijk" : "abcdefghijk"));
         assert(std::string(title) == "Test track");
         assert(std::string(artist) == "Test artist");
         assert(length == 123);
@@ -46,7 +48,7 @@ int main(int argc, char** argv) {
     assert(std::string(info.Version).find("macos-preview") != std::string::npos);
     Tracks tracks;
     assert(plugin->OnSearch("Beyonc\xc3\xa9 & test", &tracks) == S_OK);
-    assert(tracks.count == 1 && tracks.finished);
+    assert(tracks.count == 5 && tracks.finished);
     Tracks failure;
     assert(plugin->OnSearch("failure", &failure) != S_OK);
     assert(failure.finished && failure.count == 0);

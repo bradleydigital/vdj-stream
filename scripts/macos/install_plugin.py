@@ -30,10 +30,30 @@ def destinations(home: Path, override: str | None = None) -> list[Path]:
     return folders
 
 
+def plugin_bundle(root: Path) -> Path:
+    plugin = root / "plugin/online-source"
+    build = root / "scripts/macos/build-plugin.sh"
+    if not build.is_file():
+        # Release ZIPs ship a signed bundle and need no compiler.
+        bundle = plugin / "prebuilt/macos" / BUNDLE
+        if not bundle.is_dir():
+            raise RuntimeError("Missing macOS plugin. Extract the complete macOS ZIP and retry.")
+        return bundle
+
+    bundle = plugin / "build/macos" / BUNDLE
+    binary = bundle / "Contents/MacOS/VDJCompanionSource"
+    inputs = [build, root / "MACOS_VERSION", *plugin.glob("src/*.*"),
+              *plugin.glob("platform/macos/*.cpp"), *plugin.parent.glob("sdk/*.h")]
+    if not binary.is_file() or any(path.stat().st_mtime_ns > binary.stat().st_mtime_ns for path in inputs):
+        if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:
+            raise RuntimeError("Run xcode-select --install in Terminal, finish installation, then reopen START.command.")
+        print("Building the universal VirtualDJ plugin…", flush=True)
+        subprocess.run(["bash", str(build)], cwd=root, check=True)
+    return bundle
+
+
 def install() -> None:
-    source = ROOT / "plugin/online-source/prebuilt/macos" / BUNDLE
-    if not source.is_dir():
-        raise RuntimeError("macOS bundle missing. Download the macOS preview ZIP, not GitHub's source archive.")
+    source = plugin_bundle(ROOT)
     subprocess.run(["codesign", "--verify", "--strict", str(source)], check=True)
     for directory in destinations(Path.home(), os.environ.get("VDJ_PLUGIN_DIR")):
         directory.mkdir(parents=True, exist_ok=True)

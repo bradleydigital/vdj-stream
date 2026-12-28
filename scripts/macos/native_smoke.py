@@ -13,7 +13,11 @@ class Handler(BaseHTTPRequestHandler):
         seen.append(self.path)
         status, body = 404, b""
         if self.path == "/api/vdj/source/search?q=Beyonc%C3%A9%20%26%20test&limit=25":
-            status, body = 200, b"abcdefghijk\tTest track\tTest artist\t123\thttps://example.com/cover.jpg\n"
+            track = b"abcdefghijk\tTest track\tTest artist\t123\thttps://example.com/cover.jpg"
+            status, body = 200, b"\n".join([
+                track, track + b"\t0\t0", b"video:" + track + b"\t1\t1",
+                b"video:" + track + b"\t1\t0", b"video:" + track + b"\t1",
+            ])
         elif self.path == "/api/vdj/source/stream/abcdefghijk":
             status, body = 200, b"http://127.0.0.1:8765/stream/test.webm"
         elif self.path.endswith("/busy"):
