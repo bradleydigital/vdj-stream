@@ -18,12 +18,16 @@ import weakref
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote
 from .local_playlist import LocalDownloadPlaylist, LocalSetlistPlaylist
+from .macos_updates import virtualdj_running
+from .search import catalogue
+from .search.karaoke import DEFAULT_CHANNELS, DEFAULT_NAMES, normalize_channels
 from .search.base import youtube_thumbnail_url
 
 log = logging.getLogger(__name__)
 ID = re.compile(r'^[A-Za-z0-9_-]{11}$')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, duration INTEGER, cover TEXT);
+CREATE TABLE IF NOT EXISTS video_channels(id TEXT PRIMARY KEY, channel TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lists(id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS entries(list_id TEXT, track TEXT, added REAL, PRIMARY KEY(list_id,track));
 CREATE TABLE IF NOT EXISTS config(key TEXT PRIMARY KEY, value TEXT);
@@ -71,6 +75,8 @@ class Library:
         self.history_seen = {}
         self.local_playlist = LocalDownloadPlaylist(self.root)
         self.local_setlist = LocalSetlistPlaylist(self.root)
+        self.mac_videos = None
+        self.catalogue = catalogue.KaraokeCatalogue(self)
 
     @contextmanager
     def db(self):
@@ -86,7 +92,7 @@ class Library:
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / 'media').mkdir(exist_ok=True)
         with self.db() as db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + catalogue.SCHEMA)
             db.execute("INSERT OR IGNORE INTO lists VALUES ('default','My setlist')")
             db.execute("INSERT OR IGNORE INTO config VALUES ('active','default')")
             db.execute("UPDATE downloads SET state='interrupted', error='Interrupted by shutdown; retry the download.' WHERE state IN ('queued','downloading')")
@@ -106,11 +112,27 @@ class Library:
                     await asyncio.to_thread(self.import_history)
                 except Exception:
                     log.exception('History import failed')
-                await asyncio.sleep(30)
+                if not self.mac_videos:
+                    await asyncio.sleep(30)
+                    continue
+                # A download can finish at any point during the history poll.
+                # Check only the host process while tags are waiting.
+                for _ in range(30):
+                    await asyncio.sleep(1)
+                    if self.local_playlist.status.get('macVideos', {}).get('pending'):
+                        try:
+                            if not await asyncio.to_thread(virtualdj_running):
+                                break
+                        except (OSError, RuntimeError):
+                            log.warning('Could not check VirtualDJ. Deferring local tags.')
+                            break
         self.poller = asyncio.create_task(poll())
+        await self.catalogue.restart()
 
     async def close(self):
         tasks = list(self.tasks.values()) + ([self.poller] if self.poller else [])
+        if self.catalogue.worker:
+            tasks.append(self.catalogue.worker)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -211,6 +233,17 @@ class Library:
         with self.db() as db:
             db.execute('INSERT OR REPLACE INTO config VALUES (?,?)', ('playback_mode', mode))
 
+    def karaoke_enabled(self):
+        with self.db() as db:
+            row = db.execute("SELECT value FROM config WHERE key='video_karaoke'").fetchone()
+        return row is None or row[0] == '1'
+
+    def set_karaoke_enabled(self, enabled):
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO config VALUES (?,?)', ('video_karaoke', str(int(enabled))))
+        if self.mac_videos:
+            self.refresh_local_playlist()
+
     def filename_mode(self):
         with self.db() as db:
             row = db.execute("SELECT value FROM config WHERE key='filename_mode'").fetchone()
@@ -222,10 +255,35 @@ class Library:
         return row[0] if row else 'youtube'
 
     def set_search_source(self, source):
-        if source not in ('youtube', 'music_songs', 'music_videos'):
-            raise ValueError('Choose YouTube, YouTube Music songs or videos.')
+        if source not in ('youtube', 'music_songs', 'music_videos', 'karaoke'):
+            raise ValueError('Unknown search source.')
         with self.db() as db:
             db.execute('INSERT OR REPLACE INTO config VALUES (?,?)', ('search_source', source))
+
+    def karaoke_channels(self):
+        with self.db() as db:
+            row = db.execute("SELECT value FROM config WHERE key='karaoke_channels'").fetchone()
+        return json.loads(row[0]) if row else list(DEFAULT_CHANNELS)
+
+    def disabled_channels(self):
+        with self.db() as db:
+            row = db.execute("SELECT value FROM config WHERE key='karaoke_disabled'").fetchone()
+            saved = db.execute("SELECT 1 FROM config WHERE key='karaoke_channels'").fetchone()
+        if row:
+            return json.loads(row[0])
+        # Older selections predate the disabled list. Keep them enabled as saved.
+        enabled = set(self.karaoke_channels()) if saved else set(DEFAULT_CHANNELS)
+        return [s for s in DEFAULT_CHANNELS if s not in enabled]
+
+    def set_karaoke_channels(self, entries, disabled=()):
+        channels = normalize_channels(entries)
+        inactive = normalize_channels(disabled, optional=True)
+        if len(channels) + len(inactive) > 100 or set(channels).intersection(inactive):
+            raise ValueError('Keep up to 100 distinct channels. Check for duplicates.')
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO config VALUES (?,?)', ('karaoke_channels', json.dumps(channels)))
+            db.execute('INSERT OR REPLACE INTO config VALUES (?,?)', ('karaoke_disabled', json.dumps(inactive)))
+        return channels
 
     def set_filename_mode(self, mode):
         if mode not in ('id', 'title'):
@@ -272,7 +330,11 @@ class Library:
         return result
 
     def tsv(self, folder):
-        return '\n'.join('\t'.join(clean(x) for x in (t['id'], t['title'], t['artist'], t['duration'], t['cover'], int(t['video']))) for t in self.tracks(folder))
+        karaoke = self.karaoke_enabled()
+        return '\n'.join('\t'.join(clean(x) for x in (
+            t['id'], t['title'], t['artist'], t['duration'], t['cover'],
+            int(t['video']), int(t['video'] and karaoke)
+        )) for t in self.tracks(folder))
 
     def export(self, key):
         rows = ['#EXTM3U']
@@ -305,9 +367,10 @@ class Library:
             return False
 
     def _local_playlist_items(self, *, setlist=False):
-        query = """SELECT d.track, d.filename, t.title, t.artist, t.duration
+        query = """SELECT d.track, d.filename, t.title, t.artist, t.duration, c.channel
             FROM downloads d LEFT JOIN tracks t
             ON t.id = CASE WHEN d.track LIKE 'video:%' THEN substr(d.track,7) ELSE d.track END
+            LEFT JOIN video_channels c ON c.id=substr(d.track,7)
             """
         if setlist:
             # Join on the full key so audio and video never substitute for each other.
@@ -321,13 +384,15 @@ class Library:
         media = (self.root / 'media').resolve()
         for row in rows:
             if path := self._ready_file(media, row['filename']):
-                yield row['title'] or row['track'], row['artist'] or '', row['duration'], path
+                yield row['title'] or row['track'], row['artist'] or '', row['duration'], path, row['track'].startswith('video:'), row['channel']
 
     def _refresh_local_setlist(self):
         self.local_setlist.refresh(lambda: self._local_playlist_items(setlist=True))
 
     def refresh_local_playlist(self):
-        result = self.local_playlist.refresh(self._local_playlist_items)
+        def sync_videos(items):
+            return self.mac_videos.refresh(items, self.karaoke_enabled())
+        result = self.local_playlist.refresh(self._local_playlist_items, sync_videos if self.mac_videos else None)
         self._refresh_local_setlist()
         return result
 
@@ -464,12 +529,20 @@ class Library:
                         job['stemsFile'] = self._has_stems_file(path)
                     else:
                         job['state'] = 'missing'
+        channels = self.karaoke_channels()
+        disabled = self.disabled_channels()
         return {'lists': lists, 'active': active, 'downloads': jobs,
                 'usedBytes': sum(p.stat().st_size for p in (self.root / 'media').iterdir() if p.is_file()),
                 'quotaBytes': None, 'freeBytes': shutil.disk_usage(self.root).free,
                 'playbackMode': self.playback_mode(),
+                'videoKaraoke': self.karaoke_enabled(),
                 'filenameMode': self.filename_mode(),
                 'searchSource': self.search_source(),
+                'karaokeChannels': channels,
+                'karaokeDisabled': disabled,
+                'karaokeCatalogue': self.catalogue.status(channels, disabled),
+                'karaokeDefaults': list(DEFAULT_CHANNELS),
+                'karaokeDefaultNames': DEFAULT_NAMES,
                 'localPlaylist': dict(self.local_playlist.status),
                 'localSetlist': {**self.local_setlist.status, 'total': total},
                 'history': self.tracks('history')}
@@ -548,11 +621,19 @@ class Library:
                 args = ['--no-playlist', '--no-progress', '--no-warnings',
                         '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
                         '--ffmpeg-location', str(self.ffmpeg), '-f', fmt,
-                        '-o', str(stage / 'media.%(ext)s'), '--print', 'after_move:%(filepath)s',
+                        '-o', str(stage / 'media.%(ext)s'), '--print', 'after_move:%(.{channel,uploader})j' if video else 'after_move:%(filepath)s',
                         '--no-simulate']
                 if video:
                     args += ['--merge-output-format', 'mp4']
-                await self.run_download(*args, f'https://www.youtube.com/watch?v={video_id}')
+                output = await self.run_download(*args, f'https://www.youtube.com/watch?v={video_id}')
+                channel = None
+                if video and output:
+                    try:
+                        metadata = json.loads(output.splitlines()[-1])
+                        if isinstance(metadata, dict):
+                            channel = metadata.get('channel') or metadata.get('uploader')
+                    except (ValueError, IndexError):
+                        log.info('No channel metadata for %s', video_id)
                 files = [p for p in stage.glob('media.*') if p.suffix in ('.mp4', '.m4a', '.webm', '.opus', '.ogg')]
                 if len(files) != 1 or files[0].stat().st_size <= 0:
                     raise ValueError('Download did not produce a complete supported file.')
@@ -562,6 +643,8 @@ class Library:
                 target = self.root / 'media' / filename
                 source.replace(target)
                 with self.db() as db:
+                    if isinstance(channel, str) and channel.strip():
+                        db.execute('INSERT OR REPLACE INTO video_channels VALUES (?,?)', (video_id, channel.strip()))
                     db.execute("UPDATE downloads SET state='ready',filename=?,size=?,error='' WHERE track=?", (filename, target.stat().st_size, track))
         except asyncio.CancelledError:
             self.mark(track, 'cancelled', 'Download cancelled; retry when ready.')

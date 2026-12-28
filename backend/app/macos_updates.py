@@ -72,7 +72,9 @@ class MacAppUpdates:
 
     @property
     def supported(self):
-        return sys.platform == 'darwin' and os.environ.get('VDJ_MANAGED_LAUNCHER') == '1'
+        # The release updater replaces whole directories, including source files.
+        return (sys.platform == 'darwin' and os.environ.get('VDJ_MANAGED_LAUNCHER') == '1'
+                and not (self.root / 'scripts/macos/build-plugin.sh').exists())
 
     async def prepare(self):
         if not self.supported:

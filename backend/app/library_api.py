@@ -20,12 +20,21 @@ class PlaybackSettings(BaseModel):
     mode: Literal['audio', 'video']
 
 
+class KaraokeSettings(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
 class FilenameSettings(BaseModel):
     mode: Literal['id', 'title']
 
 
 class SearchSettings(BaseModel):
-    source: Literal['youtube', 'music_songs', 'music_videos']
+    source: Literal['youtube', 'music_songs', 'music_videos', 'karaoke']
+
+
+class ChannelSettings(BaseModel):
+    channels: list[str] = Field(max_length=200)
+    disabled: list[str] = Field(default_factory=list, max_length=100)
 
 
 class StemConfirmation(BaseModel):
@@ -65,6 +74,12 @@ def routes(library, token, app_busy=lambda: False):
     async def playback(request: Request, body: PlaybackSettings):
         authorize(request)
         library.set_playback_mode(body.mode)
+        return {'ok': True}
+
+    @router.post('/api/library/karaoke')
+    async def karaoke(request: Request, body: KaraokeSettings):
+        authorize(request)
+        await asyncio.to_thread(library.set_karaoke_enabled, body.enabled)
         return {'ok': True}
 
     @router.post('/api/library/open-download-folder')
@@ -125,7 +140,18 @@ def routes(library, token, app_busy=lambda: False):
     async def search_source(request: Request, body: SearchSettings):
         authorize(request)
         library.set_search_source(body.source)
+        await library.catalogue.restart()
         return {'ok': True}
+
+    @router.post('/api/library/karaoke-channels')
+    async def karaoke_channels(request: Request, body: ChannelSettings):
+        authorize(request)
+        try:
+            channels = library.set_karaoke_channels(body.channels, body.disabled)
+            await library.catalogue.restart()
+            return {'channels': channels, 'disabled': library.disabled_channels()}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @router.post('/api/library/setlists')
     async def create(request: Request, body: ListName):

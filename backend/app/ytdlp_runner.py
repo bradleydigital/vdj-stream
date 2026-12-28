@@ -41,6 +41,8 @@ class YtDlpRunner:
         self.queue_timeout = queue_timeout
         self._condition = asyncio.Condition()
         self._active = 0
+        self._metadata = 0
+        self._scans = set()
         self._writers = 0
         self._exclusive = False
 
@@ -49,7 +51,7 @@ class YtDlpRunner:
         return self._exclusive or self._writers > 0
 
     @asynccontextmanager
-    async def _slot(self, exclusive: bool, wait: float):
+    async def _slot(self, exclusive: bool, wait: float, *, metadata=False):
         async with self._condition:
             if exclusive:
                 self._writers += 1
@@ -57,12 +59,14 @@ class YtDlpRunner:
                 async with asyncio.timeout(wait):
                     await self._condition.wait_for(
                         lambda: not self._exclusive and (
-                            self._active == 0 if exclusive
-                            else self._writers == 0 and self._active < self.concurrency
+                            self._active == self._metadata == 0 if exclusive
+                            else self._writers == 0 and (self._metadata < 4 if metadata else self._active < self.concurrency)
                         )
                     )
                 if exclusive:
                     self._exclusive = True
+                elif metadata:
+                    self._metadata += 1
                 else:
                     self._active += 1
             except TimeoutError as exc:
@@ -79,6 +83,8 @@ class YtDlpRunner:
             async with self._condition:
                 if exclusive:
                     self._exclusive = False
+                elif metadata:
+                    self._metadata -= 1
                 else:
                     self._active -= 1
                 self._condition.notify_all()
@@ -87,13 +93,37 @@ class YtDlpRunner:
         async with self._slot(False, self.queue_timeout):
             return await self._execute(*args, timeout=timeout, log_errors=log_errors)
 
+    async def channel_metadata(self, url, *, limit=None, timeout=15, on_entry=None):
+        # Keep deck resolution slots free while sharing the executable update lock.
+        fields = 'id,title,channel_id,channel,uploader_id,playlist_channel_id,playlist_uploader_id,playlist_channel,duration,url,live_status,playlist_count'
+        args = ['--flat-playlist', '--lazy-playlist', '--no-warnings', '--abort-on-error',
+                '--extractor-retries', '1', '--print', '%(.{' + fields + '})j']
+        if limit:
+            args.extend(['--playlist-end', str(limit)])
+        async with self._slot(False, self.queue_timeout, metadata=True):
+            if limit:
+                return await self._execute(*args, url, timeout=timeout, on_entry=on_entry)
+            # Full upload scans can outlast the updater's one-minute drain timeout.
+            scan = asyncio.create_task(self._execute(*args, url, timeout=timeout, on_entry=on_entry))
+            self._scans.add(scan)
+            try:
+                return await scan
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                raise YtDlpBusyError("Catalogue scan paused for an engine update.") from None
+            finally:
+                self._scans.discard(scan)
+
     @asynccontextmanager
     async def exclusive(self):
+        for scan in self._scans:
+            scan.cancel()
         # All reads drain before replacing the EXE; new reads wait briefly.
         async with self._slot(True, 60):
             yield self._execute
 
-    async def _execute(self, *args: str, timeout: float = 45, log_errors: bool = True) -> str:
+    async def _execute(self, *args: str, timeout: float = 45, log_errors: bool = True, on_entry=None) -> str:
         if not self.executable.is_file():
             raise RuntimeError("yt-dlp is missing. Run the platform launcher (START.bat or START.command) to install it.")
         process = await asyncio.create_subprocess_exec(
@@ -102,8 +132,17 @@ class YtDlpRunner:
             **({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}),
         )
         try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout)
-        except (TimeoutError, asyncio.CancelledError):
+            if on_entry is None:
+                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout)
+            else:
+                # Drain stderr concurrently so long scans cannot block on a full pipe.
+                async with asyncio.timeout(timeout), asyncio.TaskGroup() as group:
+                    errors = group.create_task(process.stderr.read())
+                    async for line in process.stdout:
+                        await on_entry(line.decode("utf-8", errors="replace"))
+                    await process.wait()
+                stdout, stderr = b"", errors.result()
+        except (Exception, asyncio.CancelledError):
             if process.returncode is None:
                 try:
                     await terminate_process_tree(process)

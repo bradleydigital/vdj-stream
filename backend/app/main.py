@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 import os
 import secrets
@@ -32,7 +33,8 @@ from .ytdlp_updates import YtDlpUpdates
 from .macos_releases import MacReleaseChecker
 from .macos_updates import MacAppUpdates
 from .windows_updates import WindowsAppUpdates
-from .library import Library, track_parts
+from .library import Library, track_parts, vdj_home
+from .mac_videos import MacVideos
 from .library_api import routes as library_routes
 from urllib.parse import quote
 
@@ -82,6 +84,10 @@ def _error_message(exc: Exception) -> str:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await cache.initialize()
+    if sys.platform == 'darwin' and os.environ.get('VDJ_MANAGED_LAUNCHER') == '1':
+        home = vdj_home()
+        if home:
+            library.mac_videos = MacVideos(home, library.root)
     await library.start()
     yield
     await library.close()
@@ -130,6 +136,11 @@ def _health_payload() -> dict:
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def status_page() -> HTMLResponse:
     html = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    # Local builds often share a release number. Keep the panel and its assets in sync.
+    version = hashlib.sha256()
+    for asset in ("style.css", "app.js", "library.js"):
+        version.update((WEB_ROOT / asset).read_bytes())
+    html = html.replace("__PANEL_VERSION__", version.hexdigest()[:16])
     html = html.replace("__CONTROL_TOKEN__", shutdown_token)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -273,6 +284,8 @@ async def _search(q: str, limit: int) -> SearchResponse:
     if len(q) < 2:
         raise HTTPException(422, "Search query must contain at least two non-space characters")
     source = library.search_source()
+    if source == 'karaoke':
+        return await library.catalogue.search(q, limit, min(42, settings.request_timeout_seconds * .85))
     cache_key = _search_cache_key(q, source)
     cached = await cache.get(cache_key, limit)
     if cached:

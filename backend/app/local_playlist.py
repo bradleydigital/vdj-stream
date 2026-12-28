@@ -16,14 +16,15 @@ class LocalDownloadPlaylist:
         self.lock = threading.Lock()
         self.status = {'filename': self.filename, 'tracks': 0, 'ready': False, 'error': None}
 
-    def refresh(self, items):
+    def refresh(self, items, sync_videos=None):
         # Polling runs in a worker thread; download completion runs on the event loop.
         with self.lock:
             temporary = None
             try:
                 rows = ['#EXTM3U', f'#PLAYLIST:{self.path.stem}']
                 count = 0
-                for title, artist, duration, path in items():
+                tracks = list(items())
+                for title, artist, duration, path, _, _ in tracks:
                     # Paths are relative to the playlist so moving/backing up the
                     # whole library does not break it or expose a user home path.
                     if any(c in path.name for c in '\r\n'):
@@ -49,7 +50,10 @@ class LocalDownloadPlaylist:
                     temporary = self.path.with_name(f'.companion-{uuid.uuid4().hex}.tmp')
                     temporary.write_bytes(data)
                     temporary.replace(self.path)
-                self.status = {'filename': self.filename, 'tracks': count, 'ready': True, 'error': None}
+                status = {'filename': self.filename, 'tracks': count, 'ready': True, 'error': None}
+                if sync_videos:
+                    status['macVideos'] = sync_videos(tracks)
+                self.status = status
             except (OSError, ValueError, sqlite3.Error) as exc:
                 log.warning('Could not refresh %s: %s', self.filename, exc)
                 self.status = {**self.status, 'ready': False,
