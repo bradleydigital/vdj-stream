@@ -81,11 +81,215 @@
   el("check-stems").addEventListener("click", () => stemSettings());
   el("enable-stems").addEventListener("click", () => stemSettings(true));
   stemSettings();
+  const karaoke = el("video-karaoke");
+  let karaokeRevision = 0;
+  karaoke.addEventListener("change", async () => {
+    karaokeRevision++;
+    karaoke.disabled = true;
+    try {
+      await request("/api/library/karaoke", {enabled: karaoke.checked});
+      el("karaoke-hint").textContent = "Saved. Local tags apply when VirtualDJ closes. Refresh online results to see the new labels.";
+    } catch (error) {
+      karaoke.checked = !karaoke.checked;
+      el("karaoke-hint").textContent = error.message;
+    } finally {
+      karaokeRevision++;
+      karaoke.disabled = false;
+    }
+  });
+  const editor = el("channel-editor");
+  const channelList = el("channel-list");
+  const channelFields = editor.querySelector("fieldset");
+  const saveChannels = el("save-channels");
+  const channelStatus = el("channel-status");
+  let channelDefaults = [], defaultNames = {}, searchRevision = 0;
+  function showChannelEditor() {
+    editor.hidden = el("search-source").value !== "karaoke";
+    el("search-source-hint").hidden = !editor.hidden;
+  }
+  function channelsChanged() {
+    saveChannels.disabled = false;
+    channelStatus.textContent = "Unsaved changes";
+  }
+  const newChannel = el("new-channel");
+  let savedList = "", syncDetails = {};
+  function channelName(source) {
+    return syncDetails[source]?.displayName || defaultNames[source] || source;
+  }
+  const channelOrder = new Intl.Collator("en", {sensitivity: "base", numeric: true, ignorePunctuation: true});
+  let nextChannelIndex = 0;
+  function sortChannels() {
+    const rows = Array.from(channelList.children);
+    rows.sort((a, b) => channelOrder.compare(a.querySelector("label").textContent, b.querySelector("label").textContent));
+    // Move only out-of-order rows so routine progress updates leave controls in place.
+    rows.forEach((row, index) => {
+      const current = channelList.children[index];
+      if (row !== current) channelList.insertBefore(row, current);
+    });
+  }
+  function updateChannelProgress(row) {
+    const name = row.querySelector("input").value;
+    const info = syncDetails[name];
+    const bar = row.querySelector("progress");
+    const display = channelName(name);
+    const label = row.querySelector("label");
+    const remove = row.querySelector("button");
+    label.lastChild.textContent = display;
+    label.title = name;
+    remove.title = "Remove " + display;
+    remove.setAttribute("aria-label", remove.title);
+    bar.setAttribute("aria-label", display + " sync progress");
+    const state = info?.state || (savedList ? "waiting" : "unsaved");
+    row.dataset.sync = state;
+    const labels = {waiting: "Waiting for sync status", counting: "Checking total…", queued: "Full scan queued", synced: "Synced", disabled: "Disabled",
+      retry: "Retry pending", unsaved: "Awaiting save", scanning: "Syncing"};
+    let status = labels[state];
+    if (state === "counting") {
+      bar.removeAttribute("value");
+    } else if (state === "scanning") {
+      if (info.target && info.scanned <= info.target) {
+        bar.max = info.target;
+        bar.value = info.scanned;
+        status = info.scanned >= info.target ? "Finishing scan" :
+          "Syncing · " + Math.floor(100 * info.scanned / info.target) + "%";
+      } else {
+        bar.removeAttribute("value");
+        if (info.scanned) status = info.scanned.toLocaleString() + " checked";
+      }
+    } else {
+      bar.max = 1;
+      bar.value = state === "synced" ? 1 : 0;
+    }
+    const count = info ? info.videos.toLocaleString() + " indexed" : "";
+    const total = info?.total ? info.total.toLocaleString() + (info.scanned > info.total || info.videos > info.total ? "+" : "") + (info.total === 1 ? " video" : " videos") :
+      (state === "counting" ? "Checking YouTube…" : info && "total" in info ? "Total unavailable" : "Total pending");
+    const checked = state === "scanning" && info.target && info.scanned <= info.target ?
+      info.scanned.toLocaleString() + " / " + info.target.toLocaleString() + " checked" : "";
+    row.querySelector(".sync-total").textContent = total;
+    row.querySelector(".sync-checked").textContent = checked;
+    row.querySelector(".sync-label").textContent = status;
+    row.querySelector(".sync-count").textContent = count;
+    bar.setAttribute("aria-valuetext", [status, total, count, checked].filter(Boolean).join(", "));
+  }
+  function appendChannel(name, enabled) {
+    const row = document.createElement("div");
+    const label = document.createElement("label");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = enabled;
+    check.value = name;
+    check.dataset.sourceIndex = nextChannelIndex++;
+    label.append(check, document.createTextNode(name));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.addEventListener("click", () => { row.remove(); channelsChanged(); });
+    const bar = document.createElement("progress");
+    const status = document.createElement("span");
+    status.className = "sync-label";
+    const count = document.createElement("span");
+    count.className = "sync-count";
+    const total = document.createElement("span");
+    total.className = "sync-total";
+    const checked = document.createElement("span");
+    checked.className = "sync-checked";
+    row.append(label, remove, total, count, bar, status, checked);
+    updateChannelProgress(row);
+    channelList.append(row);
+    return row;
+  }
+  function renderChannels(channels, disabled) {
+    const signature = JSON.stringify([channels, disabled]);
+    if (signature === savedList) return;
+    savedList = signature;
+    nextChannelIndex = 0;
+    channelList.replaceChildren();
+    for (const name of channels) appendChannel(name, true);
+    for (const name of disabled) appendChannel(name, false);
+    sortChannels();
+  }
+  function addChannel() {
+    const name = newChannel.value.trim();
+    if (!name) { newChannel.focus(); return; }
+    const row = appendChannel(name, true);
+    sortChannels();
+    row.scrollIntoView({block: "nearest"});
+    newChannel.value = "";
+    channelsChanged();
+  }
+  channelList.addEventListener("change", channelsChanged);
+  el("add-channel").addEventListener("click", addChannel);
+  newChannel.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); addChannel(); }
+  });
+  el("default-channels").addEventListener("click", () => {
+    savedList = "";
+    newChannel.value = "";
+    renderChannels(channelDefaults, []);
+    channelsChanged();
+  });
+  editor.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (newChannel.value.trim()) addChannel();
+    const channels = [], disabled = [];
+    // Preserve the configured search and indexing order when saving the sorted checklist.
+    const checks = Array.from(channelList.querySelectorAll("input"));
+    checks.sort((a, b) => a.dataset.sourceIndex - b.dataset.sourceIndex);
+    for (const check of checks) {
+      (check.checked ? channels : disabled).push(check.value);
+    }
+    if (!channels.length) {
+      channelStatus.textContent = "Select at least one channel.";
+      return;
+    }
+    channelFields.disabled = true;
+    channelStatus.textContent = "Saving…";
+    try {
+      const result = await request("/api/library/karaoke-channels", {channels, disabled});
+      savedList = "";
+      renderChannels(result.channels, result.disabled);
+      saveChannels.disabled = true;
+      channelStatus.textContent = "Channels saved. Search again in VirtualDJ.";
+    } catch (error) {
+      channelStatus.textContent = error.message;
+    } finally {
+      searchRevision++;
+      channelFields.disabled = false;
+    }
+  });
   async function refresh() {
+    const searchSnapshot = searchRevision;
+    const revision = karaokeRevision;
     const state = await request("/api/library");
+    if (revision === karaokeRevision && revision % 2 === 0 && typeof state.videoKaraoke === "boolean") {
+      karaoke.checked = state.videoKaraoke;
+      karaoke.disabled = false;
+    }
     if (!el("playback-mode").disabled && !el("playback-mode").matches(":focus")) el("playback-mode").value = state.playbackMode;
     if (!el("filename-mode").disabled && !el("filename-mode").matches(":focus")) el("filename-mode").value = state.filenameMode;
-    if (!el("search-source").disabled && !el("search-source").matches(":focus")) el("search-source").value = state.searchSource;
+    if (searchSnapshot === searchRevision) {
+      const source = el("search-source");
+      if (!source.disabled && !source.matches(":focus")) source.value = state.searchSource;
+      showChannelEditor();
+      defaultNames = state.karaokeDefaultNames || {};
+      const stats = state.karaokeCatalogue;
+      if (stats) {
+        syncDetails = stats.channels || {};
+        for (const row of channelList.children) updateChannelProgress(row);
+        sortChannels();
+        el("catalogue-status").textContent = [
+          stats.tracks.toLocaleString() + " searchable videos",
+          stats.indexed + " of " + stats.total + " channels indexed",
+          stats.active ? "Syncing " + channelName(stats.active) : "",
+          stats.failed.length ? "Will retry " + stats.failed.map(channelName).join(", ") : ""
+        ].filter(Boolean).join(" · ");
+      }
+      if (saveChannels.disabled && state.karaokeChannels) {
+        channelDefaults = state.karaokeDefaults;
+        renderChannels(state.karaokeChannels, state.karaokeDisabled);
+        channelFields.disabled = false;
+      }
+    }
     el("active-setlist").replaceChildren(...state.lists.map(list => {
       const option = document.createElement("option"); option.value = list.id; option.textContent = list.name; return option;
     }));
@@ -95,6 +299,20 @@
     el("library-storage").textContent = `${formatBytes(state.usedBytes)} used`;
     el("library-free-space").textContent = `Unlimited storage · ${formatBytes(state.freeBytes)} free on disk`;
     const playlist = state.localPlaylist, setlist = state.localSetlist;
+    const videos = playlist?.macVideos;
+    el("mac-videos").hidden = !videos;
+    const pending = el("karaoke-pending");
+    pending.hidden = !videos?.pending;
+    if (videos) {
+      const type = state.videoKaraoke ? "Karaoke" : "Video";
+      const count = videos.pendingCount;
+      const action = videos.pending
+        ? `${count || "Some"} download${count === 1 ? "" : "s"} waiting for the ${type} tag. Quit VirtualDJ with ⌘Q, leave Companion running and wait for this message to clear before reopening VirtualDJ.`
+        : "Local tags up to date.";
+      pending.textContent = videos.pending ? action : "";
+      el("mac-video-status").textContent = videos.error ||
+        `${videos.count} local ${videos.count === 1 ? "video" : "videos"}. ${action}`;
+    }
     el("local-playlist-status").textContent = playlist?.error || (playlist?.ready
       ? `${playlist.tracks} ${playlist.tracks === 1 ? "download" : "downloads"} · Audio and video`
       : "Downloads playlist unavailable. Try refreshing.");
@@ -149,6 +367,7 @@
   });
   el("search-source").addEventListener("change", async () => {
     const select = el("search-source");
+    showChannelEditor();
     select.disabled = true;
     try {
       await request("/api/library/search-source", {source: select.value});
@@ -156,7 +375,11 @@
     } catch (error) {
       el("library-message").textContent = error.message;
       try { select.value = (await request("/api/library")).searchSource; } catch (_) { /* Keep the error visible if offline. */ }
-    } finally { select.disabled = false; }
+    } finally {
+      searchRevision++;
+      select.disabled = false;
+      showChannelEditor();
+    }
   });
   el("new-setlist").addEventListener("submit", event => {
     event.preventDefault(); perform(async () => { await request("/api/library/setlists", {name: el("setlist-name").value}); el("setlist-name").value = ""; });

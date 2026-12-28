@@ -843,6 +843,30 @@ pre {
 .library-toolbar,.library-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
 .library-toolbar input,.library-toolbar select { background:#16191b; color:#e5e5e5; padding:9px; border:1px solid #666; min-width:0; max-width:100%; }
 .library-toolbar input { flex:1; }
+#channel-editor fieldset { min-width:0; padding:12px; background:#191d20; border:1px solid #555; }
+#channel-editor legend, #channel-status { color:var(--amber); font-size:14px; }
+#channel-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr)); gap:8px 12px; max-height:560px; overflow:auto; }
+#channel-list > div {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+  gap:6px; padding:7px 10px 10px; background:#16191b; min-width:0;
+  border:1px solid #383d41; border-radius:5px; --sync-color:var(--muted);
+}
+#channel-list [data-sync=scanning], #channel-list [data-sync=counting] { --sync-color:var(--amber); border-color:#97712e; }
+#channel-list [data-sync=synced] { --sync-color:var(--green); }
+#channel-list [data-sync=retry] { --sync-color:#ff927e; }
+#channel-list progress { grid-column:1/-1; width:100%; height:7px; accent-color:var(--sync-color); }
+#channel-list span { font-size:12px; font-variant-numeric:tabular-nums; }
+#channel-list .sync-total { grid-column:1/3; font-size:14px; font-weight:600; }
+#channel-list .sync-count { text-align:right; color:#c2c6cf; }
+#channel-list .sync-label { grid-column:1/-1; grid-row:4; color:var(--sync-color); }
+#channel-list .sync-checked { grid-column:1/-1; grid-row:5; color:#c2c6cf; }
+#channel-list .sync-checked:empty { display:none; }
+#channel-list label { grid-column:1/3; display:flex; align-items:center; flex:1; gap:8px; font-size:14px; overflow-wrap:anywhere; cursor:pointer; }
+#channel-list input { accent-color:var(--amber); flex:none; height:16px; width:16px; }
+#channel-list button { padding:3px 8px; min-height:28px; font-size:16px; }
+#catalogue-status { color:var(--amber); }
+.library-toolbar input[role=switch] { flex:none; width:18px; height:18px; margin:0; accent-color:#e9ad32; cursor:pointer; }
+.library-toolbar label[for=video-karaoke] { cursor:pointer; }
 .playlist-import { margin:14px 0; padding:12px; background:#191d20; border:1px solid #555; }
 .playlist-import summary { padding:0; color:var(--amber); font-size:14px; }
 .playlist-import .lookup-option { display:flex; align-items:center; gap:7px; color:#e5e5e5; font-size:13px; }

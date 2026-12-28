@@ -6,9 +6,9 @@
   <meta name="control-token" content="__CONTROL_TOKEN__">
   <title>VDJ Companion</title>
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/style.css">
-  <script defer src="/static/app.js"></script>
-  <script defer src="/static/library.js"></script>
+  <link rel="stylesheet" href="/static/style.css?v=__PANEL_VERSION__">
+  <script defer src="/static/app.js?v=__PANEL_VERSION__"></script>
+  <script defer src="/static/library.js?v=__PANEL_VERSION__"></script>
 </head>
 <body>
 <main class="rack">
@@ -52,10 +52,34 @@
   <section class="module" aria-labelledby="library-title">
     <div class="section-heading"><h2 id="library-title">LIBRARY &amp; SETLISTS</h2><span class="groove"></span><button id="library-refresh" type="button">Refresh</button></div>
     <p class="hint">Right-click a track in VirtualDJ to download it or add it to your active setlist. Videos appear in Downloaded videos after preparation finishes. Reopen a VirtualDJ folder to refresh its contents.</p>
-    <div class="library-toolbar"><label for="search-source">Search source</label><select id="search-source" aria-describedby="search-source-hint"><option value="youtube">YouTube</option><option value="music_songs">YouTube Music · Songs</option><option value="music_videos">YouTube Music · Videos</option></select></div>
+    <div class="library-toolbar"><label for="search-source">Search source</label><select id="search-source" aria-describedby="search-source-hint"><option value="youtube">YouTube</option><option value="karaoke">Karaoke Channels Only</option><option value="music_songs">YouTube Music · Songs</option><option value="music_videos">YouTube Music · Videos</option></select></div>
     <p class="hint" id="search-source-hint">Choose Songs for the music catalogue or Videos for music videos. Search again in VirtualDJ after changing this. Songs may have a still cover instead of a music video.</p>
+    <form id="channel-editor" hidden>
+      <fieldset disabled>
+        <legend>Karaoke channels</legend>
+        <p class="hint" id="channel-help">Tick the channels to search. Untick to keep a channel for later, or remove it from the list.</p>
+        <div id="channel-list" role="group" aria-label="Channels to search"></div>
+        <div class="library-toolbar">
+          <input id="new-channel" maxlength="300" spellcheck="false" autocapitalize="off" aria-label="YouTube channel" placeholder="YouTube @handle, channel ID or URL">
+          <button type="button" id="add-channel">Add channel</button>
+        </div>
+        <div class="library-toolbar">
+          <button type="submit" class="gold" id="save-channels" disabled>Save channels</button>
+          <button type="button" id="default-channels">Restore defaults</button>
+        </div>
+        <div id="channel-status" role="status"></div>
+        <p class="hint" id="catalogue-status" role="status"></p>
+        <p class="hint">Each total comes from YouTube’s Videos tab. Indexed videos are searchable now. Companion skips Shorts, live streams and videos over 15 minutes. A moving bar means the scan total is unknown.</p>
+      </fieldset>
+    </form>
     <div class="library-toolbar"><label for="playback-mode">Load search results as</label><select id="playback-mode" aria-describedby="playback-hint"><option value="audio">Audio</option><option value="video">Video (up to 720p)</option></select></div>
     <p class="hint" id="playback-hint">Applies to new searches and Last search in VirtualDJ. Reopen Last search after changing this. Video downloads automatically when loaded onto a deck and is kept for reuse. First load can take longer; if still downloading, retry when ready. Saved audio, setlists and history keep their existing type.</p>
+    <div class="library-toolbar">
+      <input type="checkbox" role="switch" id="video-karaoke" aria-describedby="karaoke-hint" checked disabled>
+      <label for="video-karaoke">Mark videos as Karaoke in VirtualDJ</label>
+    </div>
+    <p id="karaoke-pending" role="status" hidden></p>
+    <p class="hint" id="karaoke-hint" role="status">Local tags apply when VirtualDJ closes. Reopen an online folder or repeat your search to refresh online labels.</p>
     <div class="library-toolbar"><label for="active-setlist">Active setlist</label><select id="active-setlist"></select><a id="export-setlist" class="button">Export playlist</a><button id="delete-setlist" type="button">Delete setlist</button></div>
     <form id="new-setlist" class="library-toolbar"><input id="setlist-name" maxlength="80" required placeholder="New setlist name" aria-label="New setlist name"><button type="submit">Create setlist</button></form>
     <details class="playlist-import">
@@ -91,6 +115,11 @@
       <button type="button" id="open-download-folder">Open download folder</button>
     </div>
     <details open><summary>Downloads</summary>
+      <div id="mac-videos" hidden>
+        <strong>NatList → Karaoke</strong>
+        <p class="hint" id="mac-video-status" role="status"></p>
+        <p class="hint">Videos are sorted by YouTube channel. Look in Youtube for videos with no channel match. You can still move tracks between brand folders. Online Source results keep the ONLINE label. Restart VirtualDJ if the list is missing or out of date.</p>
+      </div>
       <section class="stem-panel" aria-labelledby="stem-heading">
         <div class="library-toolbar">
           <h3 id="stem-heading">Saved stems</h3>
