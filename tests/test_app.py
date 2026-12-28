@@ -43,8 +43,13 @@ def test_status_page() -> None:
     assert 'content="' + shutdown_token + '"' in response.text
     assert response.headers["cache-control"] == "no-store"
     with TestClient(app) as client:
-        for asset in ("style.css", "app.js"):
-            assert client.get("/static/" + asset).status_code == 200
+        assert "__PANEL_VERSION__" not in response.text
+        for asset in ("style.css", "app.js", "library.js"):
+            prefix = "/static/" + asset + "?v="
+            assert prefix in response.text
+            version = response.text.split(prefix, 1)[1].split('"', 1)[0]
+            assert len(version) == 16
+            assert client.get(prefix + version).status_code == 200
 
 
 def test_status_logo() -> None:

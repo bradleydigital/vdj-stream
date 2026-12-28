@@ -52,7 +52,7 @@ def test_import_setlist_and_native_folder_are_ordered_and_persistent(library, cl
     assert key + '\tSetlist: DJ & friends' in client.get('/api/vdj/source/folders').text
     native = client.get('/api/vdj/source/folder/' + key).text.splitlines()
     assert native[0].split('\t') == ['video:abcdefghijk', 'Árvíz Mix 🎧', 'Artist', '125',
-                                     'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg', '1']
+                                     'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg', '1', '1']
     assert native[1].startswith('video:12345678901\tNext\t')
     restarted = Library(library.root, None, library.ffmpeg)
     restarted.initialize()

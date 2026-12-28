@@ -58,3 +58,42 @@ def test_plugin_paths_refuse_ambiguous_home(tmp_path, monkeypatch):
         module.destinations(tmp_path)
     monkeypatch.setenv('VDJ_HOME', str(modern))
     assert module.destinations(tmp_path) == [modern / 'PluginsMacArm/OnlineSources']
+
+
+def test_mac_plugin_builds_only_for_source_changes(tmp_path, monkeypatch):
+    import os
+    from scripts.macos import install_plugin
+
+    plugin = tmp_path / 'plugin/online-source'
+    packaged = plugin / 'prebuilt/macos' / install_plugin.BUNDLE
+    packaged.mkdir(parents=True)
+    assert install_plugin.plugin_bundle(tmp_path) == packaged
+
+    build = tmp_path / 'scripts/macos/build-plugin.sh'
+    build.parent.mkdir(parents=True)
+    build.touch()
+    (tmp_path / 'MACOS_VERSION').touch()
+    header = tmp_path / 'plugin/sdk/vdjPlugin8.h'
+    header.parent.mkdir()
+    header.touch()
+    local = plugin / 'build/macos' / install_plugin.BUNDLE
+    binary = local / 'Contents/MacOS/VDJCompanionSource'
+    binary.parent.mkdir(parents=True)
+    builds = []
+
+    def run(command, **kwargs):
+        if command == ['xcode-select', '-p']:
+            return SimpleNamespace(returncode=0)
+        assert command == ['bash', str(build)]
+        assert kwargs == {'cwd': tmp_path, 'check': True}
+        builds.append(command)
+        binary.touch()
+
+    monkeypatch.setattr(install_plugin.subprocess, 'run', run)
+    assert install_plugin.plugin_bundle(tmp_path) == local
+    assert install_plugin.plugin_bundle(tmp_path) == local
+    assert len(builds) == 1
+    newer = binary.stat().st_mtime + 10
+    os.utime(header, (newer, newer))
+    assert install_plugin.plugin_bundle(tmp_path) == local
+    assert len(builds) == 2

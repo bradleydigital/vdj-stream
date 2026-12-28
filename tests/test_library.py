@@ -422,3 +422,27 @@ def test_title_filenames_are_safe_bounded_unique_and_keep_id(library, title):
     assert TRACK in name
     assert name != library.download_filename(other, '.m4a')
     assert name != library.download_filename('video:' + TRACK, '.m4a')
+
+
+def test_video_karaoke_default_toggle_and_persistence(library):
+    library.add(TRACK)
+    library.add('video:' + TRACK)
+    folder = 'set-default'
+    audio, video = library.tsv(folder).splitlines()
+    assert audio.endswith('\t0\t0')
+    assert video.endswith('\t1\t1')
+    app = FastAPI()
+    app.include_router(routes(library, 'secret'))
+    with TestClient(app) as client:
+        url = '/api/library/karaoke'
+        headers = {'X-Shutdown-Token': 'secret'}
+        assert client.get('/api/library').json()['videoKaraoke'] is True
+        assert client.post(url, json={'enabled': False}).status_code == 403
+        assert client.post(url, headers=headers, json={'enabled': 'false'}).status_code == 422
+        assert client.post(url, headers=headers, json={'enabled': False}).status_code == 200
+        other = Library(library.root, None, library.ffmpeg)
+        other.initialize()
+        assert other.state()['videoKaraoke'] is False
+        assert other.tsv(folder).splitlines() == [audio, video[:-1] + '0']
+        assert client.post(url, headers=headers, json={'enabled': True}).status_code == 200
+        assert library.tsv(folder).splitlines() == [audio, video]

@@ -130,3 +130,14 @@ def test_transaction_rolls_back_files_venv_and_plugin_on_setup_failure(tmp_path,
     assert (root / 'data/user.sqlite3').read_bytes() == b'user state'
     assert (plugin / 'plugin.bundle/old').read_text() == 'old native plugin'
     assert json.loads((job / 'journal.json').read_text())['phase'] == 'rolled-back'
+
+
+def test_mac_release_installer_preserves_source_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr('backend.app.macos_updates.sys', SimpleNamespace(platform='darwin'))
+    monkeypatch.setenv('VDJ_MANAGED_LAUNCHER', '1')
+    manager = MacAppUpdates(tmp_path, None)
+    assert manager.supported
+    build = tmp_path / 'scripts/macos/build-plugin.sh'
+    build.parent.mkdir(parents=True)
+    build.touch()
+    assert not manager.supported

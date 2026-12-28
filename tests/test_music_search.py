@@ -25,7 +25,7 @@ def library(tmp_path):
     return lib
 
 
-@pytest.mark.parametrize('source', ['youtube', 'music_songs', 'music_videos'])
+@pytest.mark.parametrize('source', ['youtube', 'music_songs', 'music_videos', 'karaoke'])
 def test_search_source_is_protected_and_survives_restart(library, source):
     app = FastAPI()
     app.include_router(routes(library, 'secret'))
@@ -135,3 +135,34 @@ async def test_music_worker_is_killed_and_reaped_on_timeout_or_cancel(monkeypatc
         await task
     assert process.returncode == -9 and process.calls == 2
     assert not provider.slots.locked()
+
+
+def test_channel_editor(library):
+    app = FastAPI()
+    app.include_router(routes(library, 'secret'))
+    url = '/api/library/karaoke-channels'
+    body = {'disabled': ['KaraFun'], 'channels': [' Sing King ', 'https://www.youtube.com/@MyChannel/videos', '@mychannel', '']}
+    with TestClient(app) as client:
+        defaults = client.get('/api/library').json()['karaokeDefaults']
+        assert defaults == [
+            'Sing King', 'Mr Entertainer', 'KaraFun', 'Zoom Karaoke', 'KaraokeyTV',
+            'Easy Karaoke', 'Sunfly Karaoke', 'Stingray Karaoke', 'Party Tyme Karaoke',
+            '@cckaraoke', '@bellysings', '@songjam', '@musicaltheatrekaraoke',
+            '@punkmediakaraoke', '@dracscaribbeankaraoke',
+        ]
+        assert client.post(url, json=body).status_code == 403
+        client.headers['X-Shutdown-Token'] = 'secret'
+        for invalid in [[], [' '], ['https://example.com/@fake'], ['Sing King', 'typo']]:
+            assert client.post(url, json={'channels': invalid}).status_code == 422
+        assert library.karaoke_channels() == defaults
+        assert client.post(url, json=body).json()['channels'] == ['Sing King', '@mychannel']
+        assert client.get('/api/library').json()['karaokeChannels'] == ['Sing King', '@mychannel']
+    restarted = Library(library.root, None, library.ffmpeg)
+    restarted.initialize()
+    assert restarted.karaoke_channels() == ['Sing King', '@mychannel']
+    assert restarted.disabled_channels() == ['KaraFun']
+
+    restored = restarted.state()['karaokeDefaults']
+    assert restarted.set_karaoke_channels(restored) == defaults
+    assert restarted.disabled_channels() == []
+    assert restarted.state()['karaokeDefaultNames']['@musicaltheatrekaraoke'] == 'CurtainUp Karaoke'
