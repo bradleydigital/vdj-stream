@@ -94,6 +94,9 @@ HRESULT VdjCompanionSource::ReadTracks(const std::string& body, IVdjTracksList* 
         catch (...)
         {
         }
+        const bool video = fields.size() > 5 && fields[5] == "1";
+        // Older backends omit the karaoke preference. Default videos to karaoke.
+        const bool karaoke = video && (fields.size() < 7 || fields[6] == "1");
         tracksList->add(
             fields[0].c_str(),
             fields[1].c_str(),
@@ -104,7 +107,7 @@ HRESULT VdjCompanionSource::ReadTracks(const std::string& body, IVdjTracksList* 
             nullptr,
             fields[4].empty() ? nullptr : fields[4].c_str(),
             nullptr,
-            length, 0, 0, 0, fields.size() > 5 && fields[5] == "1");
+            length, 0, 0, 0, video, karaoke);
     }
     tracksList->finish();
     return S_OK;
